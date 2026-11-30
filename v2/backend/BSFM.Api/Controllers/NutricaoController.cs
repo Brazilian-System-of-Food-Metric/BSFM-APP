@@ -1,3 +1,4 @@
+using BSFM.Api.Servicos;
 using BSFM.Nutricao;
 using BSFM.Nutricao.Visao;
 using Microsoft.AspNetCore.Mvc;
@@ -27,12 +28,18 @@ public sealed class NutricaoController : ControllerBase
     private const int LimiteImagemBytes = 6 * 1024 * 1024;
 
     private readonly IVisaoAlimento _visao;
+    private readonly VisaoPorRequisicao _visaoPorRequisicao;
     private readonly ICatalogoNutricional _catalogo;
     private readonly ILogger<NutricaoController> _log;
 
-    public NutricaoController(IVisaoAlimento visao, ICatalogoNutricional catalogo, ILogger<NutricaoController> log)
+    public NutricaoController(
+        IVisaoAlimento visao,
+        VisaoPorRequisicao visaoPorRequisicao,
+        ICatalogoNutricional catalogo,
+        ILogger<NutricaoController> log)
     {
         _visao = visao;
+        _visaoPorRequisicao = visaoPorRequisicao;
         _catalogo = catalogo;
         _log = log;
     }
@@ -95,8 +102,13 @@ public sealed class NutricaoController : ControllerBase
         if (imagem.Length > LimiteImagemBytes)
             return StatusCode(413, new { erro = "imagem_acima_do_limite", bytes = imagem.Length });
 
+        // Chave por requisição: a do cabeçalho vence quando o servidor não tem a
+        // dele. Assim qualquer pessoa consegue ligar a visão com a própria chave
+        // do Google AI Studio, sem deploy e sem gravar segredo no servidor.
+        var visao = _visaoPorRequisicao.Resolver(HttpContext) ?? _visao;
+
         var resultado = await AnalisadorAlimento.PorImagemAsync(
-            imagem, _visao, entrada.Dica,
+            imagem, visao, entrada.Dica,
             entrada.Gramas ?? AnalisadorAlimento.GramasPadrao, _catalogo.Alimentos, ct);
 
         if (!resultado.Identificado)
@@ -213,15 +225,23 @@ public sealed class NutricaoController : ControllerBase
     }
     [HttpGet("provedor")]
     public IActionResult Provedor()
-        => Ok(new
+    {
+        // A resposta reflete a requisição: quem manda uma chave válida no cabeçalho
+        // vê "ativo" mesmo que o servidor não tenha chave configurada.
+        var visao = _visaoPorRequisicao.Resolver(HttpContext) ?? _visao;
+
+        return Ok(new
         {
-            id = _visao.Identificacao,
-            disponivel = _visao.Disponivel,
+            id = visao.Identificacao,
+            disponivel = visao.Disponivel,
+            aceitaChaveDoCliente = true,
+            cabecalho = ChavesDeApi.CabecalhoGemini,
             catalogo = new { origem = _catalogo.Origem, alimentos = _catalogo.Alimentos.Count },
-            mensagem = _visao.Disponivel
+            mensagem = visao.Disponivel
                 ? "Reconhecimento por imagem ativo."
-                : "Reconhecimento por imagem desligado: configure BSFM_GEMINI_API_KEY. A busca por nome continua funcionando.",
+                : "Reconhecimento por imagem desligado: configure BSFM_GEMINI_API_KEY no servidor ou informe a sua chave em Perfil › Reconhecimento por IA. A busca por nome continua funcionando.",
         });
+    }
 
     // -----------------------------------------------------------------------
     private IActionResult Responder(ResultadoAnalise resultado)

@@ -105,13 +105,15 @@ builder.Services.AddHttpClient<VisaoGemini>(cliente =>
     cliente.Timeout = TimeSpan.FromSeconds(25);
 });
 
+// Chave por requisição: o app pode enviar a própria chave do Google AI Studio no
+// cabeçalho X-BSFM-Gemini-Key. Sem cabeçalho valendo, vale a chave do ambiente.
+builder.Services.AddScoped(sp => new BSFM.Api.Servicos.VisaoPorRequisicao(
+    sp.GetRequiredService<IHttpClientFactory>(), chaveGemini, modeloGemini));
+
 builder.Services.AddScoped<IVisaoAlimento>(sp =>
 {
-    if (string.IsNullOrWhiteSpace(chaveGemini))
-        return new VisaoIndisponivel("chave_api_ausente");
-
-    return new VisaoGemini(sp.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(VisaoGemini)),
-        chaveGemini, modeloGemini);
+    var visao = sp.GetRequiredService<BSFM.Api.Servicos.VisaoPorRequisicao>().Resolver(null);
+    return visao ?? new VisaoIndisponivel("chave_api_ausente");
 });
 
 builder.Services.AddControllers()
@@ -151,6 +153,11 @@ app.UseStaticFiles();
 
 app.MapControllers();
 app.MapGet("/saude", () => Results.Ok(new { status = "ok", servico = "bsfm-api", versao = "s2" }));
+
+// Configuração que a tela precisa: chave do mapa (pública) e se a visão está
+// ligada. Nunca devolve a chave do Gemini — só o booleano.
+app.MapGet("/api/configuracoes", (IConfiguration configuracao, IWebHostEnvironment ambiente) =>
+    Results.Ok(BSFM.Api.Servicos.ChavesDeApi.Publica(configuracao, ambiente, chaveGemini, modeloGemini)));
 
 // ---------------------------------------------------------------------------
 // Preparo do banco e seed de desenvolvimento

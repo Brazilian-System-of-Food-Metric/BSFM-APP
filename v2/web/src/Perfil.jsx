@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ErroApi, api } from './api.js'
+import { chaves, mascarar } from './chaves.js'
 import { Icone } from './Icones.jsx'
 import Emergencias from './Emergencias.jsx'
 import { ModalTermos } from './Termos.jsx'
@@ -27,6 +28,7 @@ const SECOES = [
   ['saude', 'Saúde'],
   ['privacidade', 'Privacidade'],
   ['emergencias', 'Emergências'],
+  ['ia', 'Reconhecimento IA'],
   ['app', 'Aplicativo'],
 ]
 
@@ -67,6 +69,17 @@ export default function Perfil({
   const [senhaExclusao, setSenhaExclusao] = useState('')
   const [confirmacaoExclusao, setConfirmacaoExclusao] = useState('')
   const [excluindoConta, setExcluindoConta] = useState(false)
+  const [chaveGemini, setChaveGemini] = useState(() => chaves.gemini ?? '')
+  const [configIA, setConfigIA] = useState(null)
+
+  // Estado real do reconhecimento: a rota responde "ativo" também quando a chave
+  // é a do próprio usuário, porque ela viaja no cabeçalho a cada chamada.
+  useEffect(() => {
+    api
+      .configuracoes()
+      .then((c) => setConfigIA(c?.visao ?? null))
+      .catch(() => setConfigIA(null))
+  }, [chaveGemini])
 
   useEffect(() => {
     if (!usuario) return
@@ -308,7 +321,24 @@ export default function Perfil({
     }
   }
 
-  function localizar() {
+  function salvarChaveIA(evento) {
+    evento.preventDefault()
+    const resultado = chaves.definirGemini(chaveGemini)
+    if (!resultado.ok) {
+      avisar(resultado.motivo ?? 'Chave inválida.', 'erro')
+      return
+    }
+    avisar(chaveGemini.trim() ? 'Chave salva. O reconhecimento por imagem está ativo.' : 'Chave removida.')
+    setChaveGemini(chaves.gemini ?? '')
+  }
+
+  function removerChaveIA() {
+    chaves.limparGemini()
+    setChaveGemini('')
+    avisar('Chave removida deste navegador.')
+  }
+
+  const localizar = useCallback(() => {
     if (!navigator.geolocation) {
       avisar('Este navegador não informa a localização.', 'erro')
       return
@@ -326,7 +356,7 @@ export default function Perfil({
       },
       { enableHighAccuracy: true, timeout: 9000 },
     )
-  }
+  }, [avisar])
 
   
   const outrasSessoes = sessoes.filter((s) => !s.revogadaEm && !s.atual)
@@ -714,6 +744,87 @@ export default function Perfil({
             </form>
           )}
         </div>
+      </section>
+
+      <section className="cartao" id="perfil-ia">
+        <div className="cartao-cabeca">
+          <div>
+            <span className="olho">Visão computacional</span>
+            <h3>Reconhecimento por IA</h3>
+          </div>
+          {configIA?.disponivel || chaves.gemini ? (
+            <span className="selo-ia-ativo">ativo</span>
+          ) : (
+            <Selo tom="aviso">desligado</Selo>
+          )}
+        </div>
+
+        <p className="rodape-cartao" style={{ marginTop: 0 }}>
+          Identifica o alimento na foto e usa o catálogo TACO para calcular os nutrientes. O provedor é o{' '}
+          <strong>Google Gemini</strong> ({configIA?.modelo ?? 'gemini-2.5-flash'}), que tem nível gratuito — sem
+          treinar modelo e sem GPU.
+        </p>
+
+        {configIA?.disponivel ? (
+          <div className="sucesso" style={{ marginTop: 12 }}>
+            <Icone nome="check" tamanho={16} />
+            <span>O servidor já tem uma chave configurada. Você pode usar a sua para consumir a própria cota.</span>
+          </div>
+        ) : (
+          <div className="callout" style={{ marginTop: 12 }}>
+            <Icone nome="info" tamanho={16} />
+            <span>
+              O servidor ainda não tem <code>BSFM_GEMINI_API_KEY</code>. Informe a sua chave abaixo para ativar o
+              reconhecimento agora, sem depender de deploy.
+            </span>
+          </div>
+        )}
+
+        <form onSubmit={salvarChaveIA} style={{ marginTop: 14 }}>
+          <div className="campo">
+            <label htmlFor="chaveGemini">Chave do Google AI Studio</label>
+            <div className="chave-ia-campo">
+              <input
+                id="chaveGemini"
+                type="password"
+                value={chaveGemini}
+                onChange={(e) => setChaveGemini(e.target.value)}
+                placeholder="AIza… (39 caracteres)"
+                autoComplete="off"
+                spellCheck="false"
+                aria-describedby="chaveGeminiDica"
+              />
+              <button className="btn btn-mini" type="submit">
+                Salvar chave
+              </button>
+              {chaveGemini && (
+                <button className="btn btn-fantasma btn-mini" type="button" onClick={removerChaveIA}>
+                  Remover
+                </button>
+              )}
+            </div>
+            <span className="campo-dica" id="chaveGeminiDica">
+              Fica só neste navegador e viaja no cabeçalho <code>X-BSFM-Gemini-Key</code>. Não é gravada no servidor
+              nem no repositório. Crie a sua em{' '}
+              <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
+                aistudio.google.com/apikey
+              </a>
+              .
+            </span>
+          </div>
+        </form>
+
+        {chaveGemini && (
+          <p className="rodape-cartao" style={{ marginTop: 8 }}>
+            Chave em uso: <code>{mascarar(chaves.gemini)}</code>
+          </p>
+        )}
+
+        {configIA?.modelo && (
+          <p className="rodape-cartao" style={{ marginTop: 6 }}>
+            Modelo: <code>{configIA.modelo}</code> · provedor: <code>{configIA.provedor}</code>
+          </p>
+        )}
       </section>
 
       <Emergencias posicao={posicao} localizar={localizar} buscandoLocal={buscandoLocal} />

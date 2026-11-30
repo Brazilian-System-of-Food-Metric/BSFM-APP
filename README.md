@@ -37,6 +37,37 @@ O service worker **nunca** cacheia `/api/*`: dado de saúde não pode ficar velh
 vazar entre sessões.
 
 ---
+
+## Reconhecimento por IA e mapa da rede de saúde
+
+Duas capacidades dependem de chave de API e são opcionais — o app continua útil sem elas.
+
+**Visão (foto do prato).** O provedor é o Google Gemini (`gemini-2.5-flash`), não o
+YOLO do v1: um modelo multimodal reconhece prato com vários itens, nomeia em
+português e diz "não sei" em vez de chutar. A chave pode vir de dois lugares:
+
+- servidor: `BSFM_GEMINI_API_KEY` (vale para todos os usuários);
+- navegador: **Perfil → Reconhecimento IA**, enviada no cabeçalho
+  `X-BSFM-Gemini-Key` e usada só naquela requisição.
+
+Passo a passo para criar a chave e comparativo dos serviços gratuitos:
+`docs/ia-reconhecimento.md`.
+
+**Mapa e rotas.** A tela de emergências usa a Google Maps JavaScript API com a chave
+`BSFM_GOOGLE_MAPS_KEY` (exposta em `GET /api/configuracoes`, nunca no bundle). A lista
+das 1.009 unidades do CNES é ordenada por distância, a mais próxima ganha destaque e
+todo card tem **Rota** — link universal que abre o Google Maps no celular e no
+computador. Sem a chave, o mapa cai no Google Maps incorporado; sem nenhuma das duas,
+mostra o aviso e a lista/rotas seguem funcionando. Guia: `docs/mapa-google.md`.
+
+Verificação visual dessas duas telas:
+
+```bash
+cd v2/web
+node verificar-mapa-ia.mjs http://127.0.0.1:5100 http://127.0.0.1:5173 mapa-ia
+```
+
+---
 > **Nota de build:** `MeusApp.csproj` declara `<Compile Remove="v2/**/*.cs" />`.
 > Sem isso, o SDK globa todos os `.cs` a partir da raiz e o build da v1 tenta compilar
 > os arquivos da v2, falhando com `CS8802` (mais de um arquivo com top-level statements).
@@ -152,6 +183,7 @@ node verificar-tela.mjs http://127.0.0.1:5100 http://localhost:4173 tela
 | `BSFM_EMAIL_NOME` | não | `Portal BSFM` | nome do remetente |
 | `BSFM_GEMINI_API_KEY` | não | vazio | reconhecimento de alimento por imagem |
 | `BSFM_GEMINI_MODEL` | não | `gemini-2.5-flash` | modelo de visão |
+| `BSFM_GOOGLE_MAPS_KEY` | não | vazio | mapa da rede de saúde (Maps JavaScript + Embed); ver `docs/mapa-google.md` |
 | `BSFM_ORIGENS_PERMITIDAS` | não | `localhost:5173/4173` | CORS explícito |
 | `BSFM_CATALOGO` | não | `dados/taco.csv` | caminho do catálogo |
 | `BSFM_BD_PROVIDER` | não | `npgsql` | `sqlite` para desenvolvimento |

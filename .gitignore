@@ -24,6 +24,7 @@ secrets.json
 
 # Telas geradas pela verificação visual
 tela-*.png
+mapa-ia-*.png
 
 # SO
 Thumbs.db

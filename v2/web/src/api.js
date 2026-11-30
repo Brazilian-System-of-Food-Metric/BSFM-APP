@@ -1,3 +1,5 @@
+import { chaves } from './chaves.js'
+
 // Cliente da API do BSFM.
 //
 // Responsabilidade única: montar a requisição com sessão + assinatura HMAC e
@@ -160,6 +162,11 @@ async function requisitar(metodo, caminho, corpo = null, { autenticado = true, t
   const texto = corpo === null ? '' : JSON.stringify(corpo)
   const cabecalhos = { 'Content-Type': 'application/json; charset=utf-8' }
 
+  // Chave de visão do próprio usuário (quando houver). O servidor só usa esta
+  // chave para a chamada ao Gemini desta requisição — não guarda.
+  const chaveVisao = chaves.gemini
+  if (chaveVisao) cabecalhos['X-BSFM-Gemini-Key'] = chaveVisao
+
   if (autenticado) {
     if (!sessao.ativa) throw new ErroApi('Sessão expirada. Entre novamente.', 401, null)
 
@@ -203,6 +210,24 @@ async function requisitar(metodo, caminho, corpo = null, { autenticado = true, t
 }
 
 export const api = {
+  // --- configuração pública do app ----------------------------------------
+  /**
+   * Chave do mapa e estado da visão. Cacheada por sessão de página: são dados
+   * que não mudam sozinhos e a tela de mapa pode abrir várias vezes.
+   */
+  configuracoes: (() => {
+    let promessa = null
+    return () => {
+      if (!promessa) {
+        promessa = requisitar('GET', '/api/configuracoes', null, { autenticado: false }).catch((falha) => {
+          promessa = null
+          throw falha
+        })
+      }
+      return promessa
+    }
+  })(),
+
   // --- autenticação e conta ------------------------------------------------
   login: (email, senha, codigoTotp = null) =>
     requisitar('POST', '/api/auth/login', { email, senha, codigoTotp }, { autenticado: false }),

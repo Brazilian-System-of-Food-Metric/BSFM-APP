@@ -73,3 +73,8 @@ services:
         sync: false
       - key: BSFM_GEMINI_MODEL
         value: gemini-2.5-flash
+      # Mapa do Google (Maps JavaScript API + Maps Embed API). Sem a chave, a
+      # tela de emergências cai no aviso e a lista/rotas continuam funcionando.
+      # Guia: docs/mapa-google.md
+      - key: BSFM_GOOGLE_MAPS_KEY
+        sync: false

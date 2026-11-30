@@ -1,136 +1,288 @@
 import { useEffect, useRef, useState } from 'react'
+import { api } from './api.js'
 
-/* Mapa de unidades de saúde com Leaflet, carregado sob demanda.
-   Sem chave de API: usa os tiles públicos do OpenStreetMap. */
+/* ============================================================================
+   Mapa das unidades de saúde — Google Maps.
+
+   Antes: Leaflet + tiles do OpenStreetMap, sem chave. O mapa aparecia cinza em
+   rede com bloqueio de CDN e não tinha rota. Agora:
+
+   - usa a Google Maps JavaScript API (a chave vem de /api/configuracoes, que a
+     lê de BSFM_GOOGLE_MAPS_KEY no servidor — a chave nunca fica no bundle);
+   - centraliza na sua posição e mostra a unidade mais próxima em destaque;
+   - cada marcador abre um balão com "Rota no Google Maps" e telefone;
+   - se a chave faltar ou o script não carregar, cai para um mapa estático do
+     próprio Google Maps Embed, que também não exige a biblioteca JS.
+
+   Nenhum caminho deixa a tela sem mapa: é a tela de emergência.
+   ========================================================================== */
+
+const CENTRO_PADRAO = { lat: -23.5505, lng: -46.6333 }
+const ID_SCRIPT = 'bsfm-google-maps'
 
 let carregando = null
 
-function carregarLeaflet() {
-  if (window.L) return Promise.resolve(window.L)
+/** Carrega a Maps JS API uma única vez, mesmo com vários componentes na tela. */
+function carregarGoogleMaps(chave) {
+  if (window.google?.maps) return Promise.resolve(window.google.maps)
   if (carregando) return carregando
 
   carregando = new Promise((resolver, rejeitar) => {
-    if (!document.querySelector('link[data-leaflet]')) {
-      const css = document.createElement('link')
-      css.rel = 'stylesheet'
-      css.dataset.leaflet = '1'
-      css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'
-      document.head.appendChild(css)
+    const existente = document.getElementById(ID_SCRIPT)
+    if (existente) {
+      existente.addEventListener('load', () => resolver(window.google.maps))
+      existente.addEventListener('error', () => rejeitar(new Error('google_maps_indisponivel')))
+      return
     }
 
-    const js = document.createElement('script')
-    js.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
-    js.onload = () => (window.L ? resolver(window.L) : rejeitar(new Error('Leaflet indisponível')))
-    js.onerror = () => rejeitar(new Error('Falha ao carregar o mapa'))
-    document.head.appendChild(js)
+    const script = document.createElement('script')
+    script.id = ID_SCRIPT
+    script.async = true
+    script.defer = true
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(chave)}&language=pt-BR&region=BR&loading=async`
+    script.onload = () => (window.google?.maps ? resolver(window.google.maps) : rejeitar(new Error('google_maps_vazio')))
+    script.onerror = () => {
+      carregando = null
+      rejeitar(new Error('google_maps_indisponivel'))
+    }
+    document.head.appendChild(script)
+  }).catch((falha) => {
+    // Permite nova tentativa no próximo remount em vez de fixar o erro.
+    carregando = null
+    throw falha
   })
 
   return carregando
 }
 
-export default function Mapa({ pontos = [], posicao = null, altura = 260 }) {
+/** URL do mapa incorporado — funciona sem a biblioteca JS, só com a chave. */
+function urlIncorpado(chave, centro, zoom = 13) {
+  const q = `${centro.lat},${centro.lng}`
+  return `https://www.google.com/maps/embed/v1/view?key=${encodeURIComponent(chave)}&center=${q}&zoom=${zoom}&language=pt-BR`
+}
+
+/** Rota no Google Maps (link universal): abre o app no celular, o site no PC. */
+export function urlRota(destino, origem = null) {
+  const params = new URLSearchParams({
+    api: '1',
+    destination: `${destino.lat},${destino.lng}`,
+    travelmode: 'driving',
+    dir_action: 'navigate',
+  })
+  if (origem) params.set('origin', `${origem.lat},${origem.lng}`)
+  return `https://www.google.com/maps/dir/?${params.toString()}`
+}
+
+/** Mapa de busca por nome — usado quando só existe o endereço. */
+export function urlBusca(consulta) {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(consulta)}`
+}
+
+function escapar(texto) {
+  return String(texto ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+function balao(ponto, posicao) {
+  const rota = urlRota(ponto, posicao)
+  const telefone = String(ponto.telefone ?? '').replace(/\D/g, '')
+  const km = ponto.distancia != null ? `<span style="color:#1f7a54;font-weight:700">${ponto.distancia.toFixed(1)} km de você</span><br>` : ''
+
+  return `
+    <div style="font-family:Inter,system-ui,sans-serif;max-width:260px;line-height:1.45">
+      <strong style="font-size:14px">${escapar(ponto.nome)}</strong>
+      <div style="font-size:12px;color:#58675d;margin:4px 0 8px">${escapar(ponto.endereco ?? '')}</div>
+      <div style="font-size:12px;margin-bottom:8px">${km}${escapar(ponto.tipo ?? '')}</div>
+      <a href="${rota}" target="_blank" rel="noreferrer"
+         style="display:inline-block;padding:7px 12px;border-radius:999px;background:#2f9e6e;color:#fff;text-decoration:none;font-size:12px;font-weight:700">
+        Rota no Google Maps
+      </a>
+      ${telefone ? `<a href="tel:${telefone}" style="display:inline-block;margin-left:6px;padding:7px 12px;border-radius:999px;border:1px solid #d1dbca;color:#17211b;text-decoration:none;font-size:12px;font-weight:700">Ligar</a>` : ''}
+    </div>`
+}
+
+export default function Mapa({ pontos = [], posicao = null, altura = 300 }) {
   const container = useRef(null)
   const mapa = useRef(null)
-  const [pronto, setPronto] = useState(false)
+  const marcadores = useRef([])
+  const info = useRef(null)
+  const [estado, setEstado] = useState('carregando') // carregando | google | incorporado | erro
+  const [chave, setChave] = useState(null)
 
-  // Cria o mapa uma vez. Mudar de lista não recria o Leaflet.
+  // 1) Descobre a chave do mapa no servidor.
   useEffect(() => {
+    let ativo = true
+    api
+      .configuracoes()
+      .then((config) => {
+        if (!ativo) return
+        setChave(config?.mapa?.chave ?? null)
+        if (!config?.mapa?.chave) setEstado('incorporado')
+      })
+      .catch(() => ativo && setEstado('incorporado'))
+    return () => {
+      ativo = false
+    }
+  }, [])
+
+  const centro = posicao ?? (pontos[0] ? { lat: pontos[0].lat, lng: pontos[0].lng } : CENTRO_PADRAO)
+
+  // 2) Com chave, carrega a biblioteca e cria o mapa uma vez.
+  useEffect(() => {
+    if (!chave || !container.current || mapa.current) return
     let cancelado = false
 
-    ;(async () => {
-      try {
-        const L = await carregarLeaflet()
+    carregarGoogleMaps(chave)
+      .then((maps) => {
         if (cancelado || !container.current || mapa.current) return
 
-        const centro = posicao
-          ? [posicao.lat, posicao.lng]
-          : pontos.length > 0
-            ? [pontos[0].lat, pontos[0].lng]
-            : [-23.5505, -46.6333]
+        const instancia = new maps.Map(container.current, {
+          center: centro,
+          zoom: 12,
+          disableDefaultUI: false,
+          zoomControl: true,
+          streetViewControl: false,
+          mapTypeControl: false,
+          fullscreenControl: true,
+          clickableIcons: false,
+          // Estilo sóbrio, coerente com o design "soft clean".
+          styles: [
+            { featureType: 'poi.business', stylers: [{ visibility: 'off' }] },
+            { featureType: 'transit', elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
+          ],
+        })
 
-        const instancia = L.map(container.current, { scrollWheelZoom: false }).setView(centro, 11)
+        info.current = new maps.InfoWindow()
         mapa.current = instancia
+        setEstado('google')
 
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          attribution: '© OpenStreetMap',
-          maxZoom: 18,
-        }).addTo(instancia)
-
-        if (!cancelado) setPronto(true)
-      } catch {
-        /* sem mapa: a lista continua funcionando */
-      }
-    })()
+        maps.event.addListener(instancia, 'click', () => info.current?.close())
+      })
+      .catch(() => {
+        if (!cancelado) setEstado('incorporado')
+      })
 
     return () => {
       cancelado = true
-      const instancia = mapa.current
-      mapa.current = null
-      try {
-        instancia?.stop()
-        instancia?.remove()
-      } catch {
-        /* já desmontado */
-      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [chave])
 
-  // Camada de marcadores: recriada quando os pontos ou a posição mudam.
+  // 3) Marcadores: recriados quando pontos/posição mudam.
   useEffect(() => {
-    const L = window.L
+    const maps = window.google?.maps
     const instancia = mapa.current
-    if (!pronto || !L || !instancia) return
+    if (!maps || !instancia || estado !== 'google') return
 
-    let camada = null
-    try {
-      camada = L.layerGroup().addTo(instancia)
+    for (const marcador of marcadores.current) marcador.setMap(null)
+    marcadores.current = []
 
-      for (const ponto of pontos) {
-        L.marker([ponto.lat, ponto.lng])
-          .addTo(camada)
-          .bindPopup(`<strong>${ponto.nome}</strong><br>${ponto.endereco ?? ''}`)
-      }
+    const limites = new maps.LatLngBounds()
 
-      if (posicao) {
-        L.circleMarker([posicao.lat, posicao.lng], {
-          radius: 7,
-          color: '#ffffff',
-          weight: 3,
+    // Você: ponto verde com halo.
+    if (posicao) {
+      const eu = new maps.Marker({
+        position: posicao,
+        map: instancia,
+        title: 'Sua localização',
+        zIndex: 999,
+        icon: {
+          path: maps.SymbolPath.CIRCLE,
+          scale: 8,
           fillColor: '#2f9e6e',
           fillOpacity: 1,
-        })
-          .addTo(camada)
-          .bindPopup('<strong>Sua localização</strong>')
-      }
+          strokeColor: '#ffffff',
+          strokeWeight: 3,
+        },
+      })
+      marcadores.current.push(eu)
+      limites.extend(posicao)
+    }
 
-      const coordenadas = pontos.map((p) => [p.lat, p.lng])
-      if (posicao) coordenadas.push([posicao.lat, posicao.lng])
+    pontos.slice(0, 150).forEach((ponto, indice) => {
+      const marcador = new maps.Marker({
+        position: { lat: ponto.lat, lng: ponto.lng },
+        map: instancia,
+        title: ponto.nome,
+        // A mais próxima ganha destaque (pin maior e vermelho).
+        icon: {
+          path: maps.SymbolPath.CIRCLE,
+          scale: indice === 0 && posicao ? 10 : 6.5,
+          fillColor: indice === 0 && posicao ? '#c45454' : '#1f7a54',
+          fillOpacity: 0.95,
+          strokeColor: '#ffffff',
+          strokeWeight: 2,
+        },
+      })
 
-      if (coordenadas.length > 0) {
-        // Sem animação: trocar de aba no meio de um zoom animado faz o Leaflet
-        // acessar um container já removido (erro _leaflet_pos).
-        instancia.fitBounds(coordenadas, { padding: [24, 24], maxZoom: 13, animate: false })
+      marcador.addListener('click', () => {
+        info.current?.setContent(balao(ponto, posicao))
+        info.current?.open({ map: instancia, anchor: marcador })
+      })
+
+      marcadores.current.push(marcador)
+      limites.extend({ lat: ponto.lat, lng: ponto.lng })
+    })
+
+    try {
+      if (!limites.isEmpty()) {
+        instancia.fitBounds(limites, 40)
+        // Um único ponto não deve dar zoom máximo.
+        if (pontos.length + (posicao ? 1 : 0) <= 1) instancia.setZoom(14)
       }
     } catch {
-      /* bounds inválidos ou mapa desmontado não derrubam a tela */
+      /* bounds inválidos não derrubam a tela */
     }
+  }, [pontos, posicao, estado])
 
-    return () => {
-      try {
-        camada?.remove()
-      } catch {
-        /* mapa já removido */
-      }
-    }
-  }, [pontos, posicao, pronto])
+  // 4) Sem chave (ou falha da biblioteca): mapa incorporado do Google, com a
+  //    posição do usuário como centro. Se nem isso, a lista continua na tela.
+  if (estado === 'incorporado') {
+    return (
+      <div className="mapa-wrap">
+        {chave ? (
+          <iframe
+            className="mapa"
+            style={{ height: altura, border: 0 }}
+            src={urlIncorpado(chave, centro)}
+            title="Mapa das unidades de saúde"
+            loading="lazy"
+            referrerPolicy="no-referrer-when-downgrade"
+            allowFullScreen
+          />
+        ) : (
+          <div className="mapa mapa-sem-chave" style={{ height: altura }}>
+            <div>
+              <div className="mapa-sem-chave-pin" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M9 3 3 5v16l6-2 6 2 6-2V3l-6 2-6-2Zm0 0v16m6-14v16" />
+                </svg>
+              </div>
+              <strong>Mapa do Google ainda não configurado</strong>
+              <p>
+                Falta a chave <code>BSFM_GOOGLE_MAPS_KEY</code> no servidor. A lista de unidades e a rota
+                continuam funcionando — a rota abre no Google Maps normalmente.
+              </p>
+              <p className="mapa-sem-chave-dica">Passo a passo em <code>docs/mapa-google.md</code>.</p>
+            </div>
+          </div>
+        )}
+      </div>
+    )
+  }
 
   return (
-    <div
-      ref={container}
-      className="mapa"
-      style={{ height: altura }}
-      aria-label="Mapa das unidades de saúde"
-    />
+    <div className="mapa-wrap">
+      <div ref={container} className="mapa" style={{ height: altura }} aria-label="Mapa das unidades de saúde" />
+      {estado === 'carregando' && (
+        <div className="mapa-carregando" style={{ height: altura }}>
+          <span className="mapa-pulso" />
+          <p>Carregando o mapa…</p>
+        </div>
+      )}
+    </div>
   )
 }
