@@ -55,7 +55,8 @@ public sealed class AguaController : ControllerBase
         return Ok(new AguaDiaSaida(DateOnly.FromDateTime(agora), total, meta,
             meta > 0 ? Math.Round(total / meta * 100, 1) : 0,
             await _db.ConsumoAgua.CountAsync(a => a.UsuarioId == UsuarioId
-                && a.DataRegistro.Date == agora.Date, ct)));
+                && a.DataRegistro >= DatasUtc.InicioDoDia(DateOnly.FromDateTime(agora))
+                && a.DataRegistro < DatasUtc.InicioDoDia(DateOnly.FromDateTime(agora)).AddDays(1), ct)));
     }
 
     // -----------------------------------------------------------------------
@@ -67,7 +68,9 @@ public sealed class AguaController : ControllerBase
         var (total, meta) = await TotaisDoDiaAsync(dia, ct);
 
         var registros = await _db.ConsumoAgua.AsNoTracking()
-            .Where(a => a.UsuarioId == UsuarioId && a.DataRegistro.Date == dia.ToDateTime(TimeOnly.MinValue).Date)
+            .Where(a => a.UsuarioId == UsuarioId
+                && a.DataRegistro >= DatasUtc.InicioDoDia(dia)
+                && a.DataRegistro < DatasUtc.InicioDoDia(dia).AddDays(1))
             .OrderBy(a => a.DataRegistro)
             .Select(a => new { id = a.Id, ml = a.Ml, hora = a.DataRegistro })
             .ToListAsync(ct);
@@ -89,12 +92,18 @@ public sealed class AguaController : ControllerBase
         var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
         var inicio = hoje.AddDays(-6);
 
-        var dados = await _db.ConsumoAgua.AsNoTracking()
-            .Where(a => a.UsuarioId == UsuarioId
-                && a.DataRegistro.Date >= inicio.ToDateTime(TimeOnly.MinValue).Date)
+        // Recorte por intervalo em vez de `DataRegistro.Date >= ...`: o cast de
+        // data no Postgres depende de fuso e o Npgsql recusa DateTime sem Kind.
+        var inicioUtc = DatasUtc.InicioDoDia(inicio);
+        var dados = (await _db.ConsumoAgua.AsNoTracking()
+                .Where(a => a.UsuarioId == UsuarioId
+                    && a.DataRegistro >= inicioUtc
+                    && a.DataRegistro < inicioUtc.AddDays(7))
+                .Select(a => new { a.DataRegistro, a.Ml })
+                .ToListAsync(ct))
             .GroupBy(a => a.DataRegistro.Date)
             .Select(g => new { data = g.Key, total = g.Sum(x => x.Ml) })
-            .ToListAsync(ct);
+            .ToList();
 
         var meta = await MetaDeAguaAsync(ct);
 
@@ -142,7 +151,7 @@ public sealed class AguaController : ControllerBase
     // -----------------------------------------------------------------------
     private async Task<(double Total, double Meta)> TotaisDoDiaAsync(DateOnly dia, CancellationToken ct)
     {
-        var alvo = dia.ToDateTime(TimeOnly.MinValue).Date;
+        var alvo = DatasUtc.InicioDoDia(dia);
         var total = await _db.ConsumoAgua.AsNoTracking()
             .Where(a => a.UsuarioId == UsuarioId && a.DataRegistro.Date == alvo)
             .SumAsync(a => (double?)a.Ml, ct) ?? 0;

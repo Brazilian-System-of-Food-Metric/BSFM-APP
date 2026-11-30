@@ -34,9 +34,50 @@ public class BsfmDbContext : DbContext
     public DbSet<Auditoria> Auditoria => Set<Auditoria>();
     public DbSet<ConsentimentoLGPD> ConsentimentosLGPD => Set<ConsentimentoLGPD>();
 
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    // -----------------------------------------------------------------------
+    // Datas: grava sempre em UTC.
+    //
+    // O Npgsql recusa DateTime Unspecified em coluna timestamptz e o erro vira 400
+    // na tela. Em vez de depender de cada controller lembrar disso, o contexto
+    // normaliza qualquer DateTime gravado — inclusive os que vêm de JSON de
+    // formulário (data de nascimento, por exemplo).
+    // -----------------------------------------------------------------------
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
-        base.OnModelCreating(modelBuilder);
+        NormalizarDatasParaUtc();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        NormalizarDatasParaUtc();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private void NormalizarDatasParaUtc()
+    {
+        foreach (var entrada in ChangeTracker.Entries())
+        {
+            if (entrada.State is not (EntityState.Added or EntityState.Modified))
+                continue;
+
+            foreach (var propriedade in entrada.Properties)
+            {
+                var tipo = propriedade.Metadata.ClrType;
+                if (tipo != typeof(DateTime) && tipo != typeof(DateTime?))
+                    continue;
+
+                if (propriedade.CurrentValue is not DateTime valor || valor.Kind == DateTimeKind.Utc)
+                    continue;
+
+                propriedade.CurrentValue = DatasUtc.ParaUtc(valor);
+            }
+        }
+    }
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {        base.OnModelCreating(modelBuilder);
 
         // ---------------------------------------------------------------
         // Usuarios

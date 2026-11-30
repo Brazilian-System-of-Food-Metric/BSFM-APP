@@ -212,7 +212,7 @@ public sealed class PerfilController : ControllerBase
         if (entrada.DataNascimento is null)
             return BadRequest(new { erro = "data_obrigatoria" });
 
-        var data = entrada.DataNascimento.Value.Date;
+        var data = DatasUtc.ParaUtc(entrada.DataNascimento.Value.Date);
         var hoje = DateTime.UtcNow.Date;
 
         if (data > hoje) return BadRequest(new { erro = "data_futura" });

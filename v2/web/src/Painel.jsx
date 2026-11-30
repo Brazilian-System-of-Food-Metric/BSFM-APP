@@ -19,9 +19,12 @@ import {
 export default function Painel({ usuario, irPara, avisar, aoAtualizar }) {
   const [dados, setDados] = useState(null)
   const [carregando, setCarregando] = useState(true)
+  const [erro, setErro] = useState('')
   const [salvandoPeso, setSalvandoPeso] = useState(false)
 
   const carregar = useCallback(async () => {
+    setCarregando(true)
+    setErro('')
     try {
       const [perfil, metas, resumo, agua, semanaAgua, evolucao] = await Promise.all([
         api.perfil(),
@@ -33,7 +36,11 @@ export default function Painel({ usuario, irPara, avisar, aoAtualizar }) {
       ])
       setDados({ perfil, metas, resumo, agua, semanaAgua, evolucao })
     } catch (falha) {
-      avisar(falha instanceof ErroApi ? falha.message : 'Falha ao carregar o painel.', 'erro')
+      // Sem isto, uma falha de carregamento virava "tudo zerado" na tela — o
+      // usuário não sabia se não tinha registro ou se a requisição falhou.
+      const mensagem = falha instanceof ErroApi ? falha.message : 'Falha ao carregar o painel.'
+      setErro(mensagem)
+      avisar(mensagem, 'erro')
     } finally {
       setCarregando(false)
     }
@@ -131,6 +138,33 @@ export default function Painel({ usuario, irPara, avisar, aoAtualizar }) {
 
   const saudeCompleta = dados?.perfil?.saudeCompleta
     ?? (dados?.perfil?.diabetes !== 'Não informado' || Boolean(dados?.perfil?.intolerancia))
+
+  if (!dados && !carregando) {
+    return (
+      <div className="pagina">
+        <section className="cartao">
+          <div className="cartao-cabeca">
+            <div>
+              <span className="olho">Resumo do dia</span>
+              <h3>Não foi possível carregar o painel</h3>
+            </div>
+          </div>
+          <div className="erro">{erro || 'Falha ao carregar os dados.'}</div>
+          <p className="rodape-cartao" style={{ marginBottom: 14 }}>
+            Seus registros continuam salvos. Tente novamente ou abra o diário.
+          </p>
+          <div className="acoes">
+            <button className="btn" onClick={carregar}>
+              <Icone nome="atualizar" tamanho={16} /> Tentar novamente
+            </button>
+            <button className="btn btn-fantasma" onClick={() => irPara('diario')}>
+              <Icone nome="diario" tamanho={16} /> Ver diário
+            </button>
+          </div>
+        </section>
+      </div>
+    )
+  }
 
   return (
     <div className="pagina">

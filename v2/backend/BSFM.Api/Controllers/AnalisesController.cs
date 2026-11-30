@@ -305,7 +305,7 @@ public sealed class AnalisesController : ControllerBase
             ? informado
             : DateOnly.FromDateTime(DateTime.UtcNow);
 
-        var inicio = dia.ToDateTime(TimeOnly.MinValue).Date;
+        var inicio = DatasUtc.InicioDoDia(dia);
         var fim = inicio.AddDays(1);
 
         var doDia = await _db.AnalisesIA.AsNoTracking()
