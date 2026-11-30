@@ -179,6 +179,19 @@ export default function Painel({ usuario, irPara, avisar, aoAtualizar }) {
         </div>
       )}
 
+      {dados && (dados.metas?.caloriasAlvo ?? 0) <= 0 && (
+        <div className="cartao cartao-aviso">
+          <span className="cartao-aviso-icone"><Icone nome="balanca" tamanho={18} /></span>
+          <div>
+            <strong>Falta peso e altura para calcular sua meta</strong>
+            <p>
+              Sem eles o BSFM não calcula TMB nem meta de calorias, e o dia fica em 0 kcal. Leva um minuto no perfil.
+            </p>
+          </div>
+          <button className="btn btn-mini" onClick={() => irPara('perfil')}>Informar</button>
+        </div>
+      )}
+
       <section className="cartao cartao-dia">
         <div className="cartao-dia-texto">
           <span className="olho">{hojePorExtenso()}</span>
