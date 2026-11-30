@@ -9,7 +9,10 @@
   "routes": [
     {
       "src": "/(.*)",
-      "dest": "/wwwroot/$1"
+      "status": 307,
+      "headers": {
+        "Location": "https://bsfm-nutri.onrender.com/"
+      }
     }
   ]
 }
