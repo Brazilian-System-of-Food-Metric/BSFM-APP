@@ -81,7 +81,7 @@ curl https://bsfm-v2.onrender.com/api/configuracoes
 
 ```json
 {
-  "mapa": { "provedor": "google", "chave": "AIza...", "ajuda": "/docs/mapa-google" },
+  "mapa": { "provedor": "google", "chave": "AIza...", "guia": "docs/mapa-google.md" },
   "visao": { "disponivel": true, "provedor": "gemini", "modelo": "gemini-2.5-flash" }
 }
 ```

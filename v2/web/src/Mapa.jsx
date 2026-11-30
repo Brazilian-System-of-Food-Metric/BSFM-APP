@@ -266,7 +266,9 @@ export default function Mapa({ pontos = [], posicao = null, altura = 300 }) {
                 Falta a chave <code>BSFM_GOOGLE_MAPS_KEY</code> no servidor. A lista de unidades e a rota
                 continuam funcionando — a rota abre no Google Maps normalmente.
               </p>
-              <p className="mapa-sem-chave-dica">Passo a passo em <code>docs/mapa-google.md</code>.</p>
+              <p className="mapa-sem-chave-dica">
+                Passo a passo no repositório: <code>docs/mapa-google.md</code>.
+              </p>
             </div>
           </div>
         )}

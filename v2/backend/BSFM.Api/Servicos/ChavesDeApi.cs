@@ -52,8 +52,9 @@ public static class ChavesDeApi
             {
                 provedor = string.IsNullOrWhiteSpace(chaveMapa) ? "fallback" : "google",
                 chave = string.IsNullOrWhiteSpace(chaveMapa) ? null : chaveMapa.Trim(),
-                // Como configurar aparece na própria tela quando a chave falta.
-                ajuda = "/docs/mapa-google",
+                // Não é rota: o guia está no repositório (docs/mapa-google.md). O
+                // app mostra o nome do arquivo na tela quando a chave falta.
+                guia = "docs/mapa-google.md",
             },
             visao = new
             {
