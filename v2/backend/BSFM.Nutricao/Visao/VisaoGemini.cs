@@ -79,8 +79,12 @@ public sealed class VisaoGemini : IVisaoAlimento
             generationConfig = new
             {
                 temperature = 0.1,
-                maxOutputTokens = 200,
+                // 2.5 Flash pensa antes de responder e os tokens de pensamento
+                // entram no limite. Com 200 o JSON chegava truncado (200 OK, mas
+                // sem texto útil). Desligar o thinking devolve só a resposta.
+                maxOutputTokens = 500,
                 responseMimeType = "application/json",
+                thinkingConfig = new { thinkingBudget = 0 },
             },
         };
 
@@ -109,7 +113,10 @@ public sealed class VisaoGemini : IVisaoAlimento
         }
     }
 
-    /// <summary>Navega o envelope do Gemini e devolve o texto do primeiro candidato.</summary>
+    /// <summary>
+    /// Navega o envelope do Gemini e devolve o texto do primeiro candidato.
+    /// Ignora partes de "pensamento" (thought), que não contêm a resposta.
+    /// </summary>
     private static async Task<string?> ExtrairTextoAsync(HttpResponseMessage resposta, CancellationToken ct)
     {
         await using var fluxo = await resposta.Content.ReadAsStreamAsync(ct);
@@ -125,7 +132,21 @@ public sealed class VisaoGemini : IVisaoAlimento
             partes.ValueKind != JsonValueKind.Array || partes.GetArrayLength() == 0)
             return null;
 
-        return partes[0].TryGetProperty("text", out var texto) ? texto.GetString() : null;
+        foreach (var parte in partes.EnumerateArray())
+        {
+            if (parte.TryGetProperty("thought", out var pensamento) &&
+                pensamento.ValueKind == JsonValueKind.True)
+                continue;
+
+            if (parte.TryGetProperty("text", out var texto) && texto.ValueKind == JsonValueKind.String)
+            {
+                var valor = texto.GetString();
+                if (!string.IsNullOrWhiteSpace(valor))
+                    return valor;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -165,10 +186,17 @@ public sealed class VisaoGemini : IVisaoAlimento
             if (string.IsNullOrWhiteSpace(valor))
                 return Reconhecimento.NaoIdentificado("gemini", "alimento_vazio");
 
-            var confianca = raiz.TryGetProperty("confianca", out var c) && c.TryGetDouble(out var d) ? d : 0;
-            confianca = Math.Clamp(confianca, 0, 1);
+            // Sem "confianca" no JSON, assume 0,6 em vez de descartar um nome que
+            // o modelo identificou. Confiança explícita zero continua rejeitada.
+            double confianca = 0.6;
+            var informouConfianca = false;
+            if (raiz.TryGetProperty("confianca", out var c) && c.TryGetDouble(out var d))
+            {
+                informouConfianca = true;
+                confianca = Math.Clamp(d, 0, 1);
+            }
 
-            if (confianca <= 0)
+            if (informouConfianca && confianca <= 0)
                 return Reconhecimento.NaoIdentificado("gemini", "confianca_zero");
 
             return new Reconhecimento(true, valor, confianca, "gemini");
