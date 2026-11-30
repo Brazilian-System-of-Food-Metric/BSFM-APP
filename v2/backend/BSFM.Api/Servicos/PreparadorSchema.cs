@@ -59,6 +59,26 @@ public static class PreparadorSchema
 
             "ALTER TABLE \"RefeicoesAgendadas\" ADD COLUMN IF NOT EXISTS \"Concluida\" boolean NOT NULL DEFAULT false;",
             "ALTER TABLE \"RefeicoesAgendadas\" ADD COLUMN IF NOT EXISTS \"ConcluidaEm\" timestamp with time zone;",
+            // Bancos criados por versões antigas do app têm RefeicoesAgendadas sem
+            // estas colunas. Sem elas, qualquer SELECT da entidade falha com 42703
+            // (column does not exist) — foi assim que a exclusão de conta virou 503.
+            "ALTER TABLE \"RefeicoesAgendadas\" ADD COLUMN IF NOT EXISTS \"DiaSemana\" character varying(20) NOT NULL DEFAULT '';",
+            "ALTER TABLE \"RefeicoesAgendadas\" ADD COLUMN IF NOT EXISTS \"TipoRefeicao\" character varying(40) NOT NULL DEFAULT '';",
+            "ALTER TABLE \"RefeicoesAgendadas\" ADD COLUMN IF NOT EXISTS \"NomePrato\" character varying(200) NOT NULL DEFAULT '';",
+            "ALTER TABLE \"RefeicoesAgendadas\" ADD COLUMN IF NOT EXISTS \"Ingredientes\" character varying(2000) NOT NULL DEFAULT '';",
+            "ALTER TABLE \"RefeicoesAgendadas\" ADD COLUMN IF NOT EXISTS \"ModoPreparo\" character varying(4000) NOT NULL DEFAULT '';",
+            "ALTER TABLE \"RefeicoesAgendadas\" ADD COLUMN IF NOT EXISTS \"Calorias\" double precision NOT NULL DEFAULT 0;",
+            "ALTER TABLE \"RefeicoesAgendadas\" ADD COLUMN IF NOT EXISTS \"Proteinas\" double precision NOT NULL DEFAULT 0;",
+            "ALTER TABLE \"RefeicoesAgendadas\" ADD COLUMN IF NOT EXISTS \"Carboidratos\" double precision NOT NULL DEFAULT 0;",
+            "ALTER TABLE \"RefeicoesAgendadas\" ADD COLUMN IF NOT EXISTS \"Gorduras\" double precision NOT NULL DEFAULT 0;",
+            "ALTER TABLE \"RefeicoesAgendadas\" ADD COLUMN IF NOT EXISTS \"DataCriacao\" timestamp with time zone NOT NULL DEFAULT now();",
+
+            "ALTER TABLE \"CronogramasSemanais\" ADD COLUMN IF NOT EXISTS \"Nome\" character varying(200) NOT NULL DEFAULT '';",
+            "ALTER TABLE \"CronogramasSemanais\" ADD COLUMN IF NOT EXISTS \"DataInicio\" timestamp with time zone NOT NULL DEFAULT now();",
+            "ALTER TABLE \"RefeicoesDiarias\" ADD COLUMN IF NOT EXISTS \"DiaSemana\" character varying(20) NOT NULL DEFAULT '';",
+            "ALTER TABLE \"RefeicoesDiarias\" ADD COLUMN IF NOT EXISTS \"TipoRefeicao\" character varying(40) NOT NULL DEFAULT '';",
+            "ALTER TABLE \"RefeicoesDiarias\" ADD COLUMN IF NOT EXISTS \"Descricao\" character varying(2000) NOT NULL DEFAULT '';",
+            "ALTER TABLE \"RefeicoesDiarias\" ADD COLUMN IF NOT EXISTS \"Calorias\" double precision NOT NULL DEFAULT 0;",
 
             "ALTER TABLE \"Hospitais\" ADD COLUMN IF NOT EXISTS \"Cnes\" character varying(20);",
             "ALTER TABLE \"Hospitais\" ADD COLUMN IF NOT EXISTS \"NomeFantasia\" character varying(300);",
