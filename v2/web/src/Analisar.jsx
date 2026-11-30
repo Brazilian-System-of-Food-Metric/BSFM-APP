@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ErroApi, api } from './api.js'
+import { chaves } from './chaves.js'
 import CapturaMidia from './CapturaMidia.jsx'
 import Rotulo from './Rotulo.jsx'
 import { Icone } from './Icones.jsx'
@@ -28,11 +29,40 @@ export default function Analisar({ avisar, aoRegistrar }) {
   const [salvando, setSalvando] = useState(false)
   const [analisandoFoto, setAnalisandoFoto] = useState(false)
   const [provedor, setProvedor] = useState(null)
+  const [chaveIA, setChaveIA] = useState('')
+  const [ativandoIA, setAtivandoIA] = useState(false)
   const temporizador = useRef(null)
 
   useEffect(() => {
     api.provedor().then(setProvedor).catch(() => setProvedor(null))
   }, [])
+
+  // Ativa a visão sem sair da tela: a chave fica só neste navegador e vai no
+  // cabeçalho X-BSFM-Gemini-Key. O servidor não guarda nada.
+  async function ativarIA(evento) {
+    evento.preventDefault()
+    const resultado = chaves.definirGemini(chaveIA)
+    if (!resultado.ok) {
+      avisar(resultado.motivo ?? 'Chave inválida.', 'erro')
+      return
+    }
+
+    setAtivandoIA(true)
+    try {
+      const estado = await api.provedor()
+      setProvedor(estado)
+      if (estado?.disponivel) {
+        setChaveIA('')
+        avisar('Reconhecimento por imagem ativado.')
+      } else {
+        avisar('Chave salva, mas o servidor não confirmou a ativação.', 'erro')
+      }
+    } catch {
+      avisar('Chave salva. Não foi possível confirmar com o servidor agora.', 'erro')
+    } finally {
+      setAtivandoIA(false)
+    }
+  }
 
   // Busca com atraso: só consulta quando a pessoa parou de digitar.
   useEffect(() => {
@@ -233,9 +263,37 @@ export default function Analisar({ avisar, aoRegistrar }) {
             O servidor identifica o alimento e o catálogo calcula os nutrientes da porção.
           </p>
           {provedor && !provedor.disponivel && (
-            <div className="callout" style={{ marginBottom: 14 }}>
-              <Icone nome="info" tamanho={16} />
-              <span>Reconhecimento por imagem desligado no servidor. A busca por nome e o rótulo continuam funcionando.</span>
+            <div className="callout" style={{ marginBottom: 14, flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+                <Icone nome="info" tamanho={16} />
+                <span>
+                  Reconhecimento por imagem desligado. Cole sua chave do Google AI Studio para ativar agora — a
+                  busca por nome e o rótulo continuam funcionando sem ela.
+                </span>
+              </div>
+
+              <form onSubmit={ativarIA} className="chave-ia-campo">
+                <input
+                  type="password"
+                  value={chaveIA}
+                  onChange={(e) => setChaveIA(e.target.value)}
+                  placeholder="AIza… (39 caracteres)"
+                  autoComplete="off"
+                  spellCheck="false"
+                  aria-label="Chave do Google AI Studio"
+                />
+                <button className="btn btn-mini" type="submit" disabled={ativandoIA}>
+                  {ativandoIA ? 'Ativando…' : 'Ativar'}
+                </button>
+              </form>
+
+              <span className="campo-dica">
+                A chave fica só neste navegador e não é gravada no servidor. Crie a sua em{' '}
+                <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
+                  aistudio.google.com/apikey
+                </a>
+                . Para valer para todos os usuários, configure <code>BSFM_GEMINI_API_KEY</code> no Render.
+              </span>
             </div>
           )}
           <CapturaMidia
