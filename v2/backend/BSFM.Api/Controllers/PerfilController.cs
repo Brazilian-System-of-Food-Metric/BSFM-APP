@@ -456,27 +456,36 @@ public sealed class PerfilController : ControllerBase
 
         var id = usuario.ID;
 
-        await using var transacao = await _db.Database.BeginTransactionAsync(ct);
+        // Postgres roda com EnableRetryOnFailure (Neon derruba conexão ociosa). Com
+        // estratégia de retry, uma transação iniciada na mão lança
+        // InvalidOperationException — que virava 500 na exclusão de conta. O bloco
+        // tem de rodar dentro da estratégia devolvida pelo contexto.
+        var estrategia = _db.Database.CreateExecutionStrategy();
 
-        var sessoesIds = await _db.Sessoes.Where(s => s.UsuarioId == id).Select(s => s.Id).ToListAsync(ct);
-        _db.RefreshTokens.RemoveRange(_db.RefreshTokens.Where(r => sessoesIds.Contains(r.SessaoId)));
-        _db.Sessoes.RemoveRange(_db.Sessoes.Where(s => s.UsuarioId == id));
+        await estrategia.ExecuteAsync(async () =>
+        {
+            await using var transacao = await _db.Database.BeginTransactionAsync(ct);
 
-        _db.AnalisesIA.RemoveRange(_db.AnalisesIA.Where(a => a.UsuarioID == id));
-        _db.ConsumoAgua.RemoveRange(_db.ConsumoAgua.Where(a => a.UsuarioId == id));
-        _db.RefeicoesAgendadas.RemoveRange(_db.RefeicoesAgendadas.Where(r => r.UsuarioId == id));
-        _db.Metas.RemoveRange(_db.Metas.Where(m => m.UsuarioId == id));
-        _db.Historicos.RemoveRange(_db.Historicos.Where(h => h.UsuarioID == id));
+            var sessoesIds = await _db.Sessoes.Where(s => s.UsuarioId == id).Select(s => s.Id).ToListAsync(ct);
+            _db.RefreshTokens.RemoveRange(_db.RefreshTokens.Where(r => sessoesIds.Contains(r.SessaoId)));
+            _db.Sessoes.RemoveRange(_db.Sessoes.Where(s => s.UsuarioId == id));
 
-        var cronogramas = await _db.CronogramasSemanais.Where(c => c.UsuarioId == id).Select(c => c.Id).ToListAsync(ct);
-        _db.RefeicoesDiarias.RemoveRange(_db.RefeicoesDiarias.Where(r => cronogramas.Contains(r.CronogramaSemanalId)));
-        _db.CronogramasSemanais.RemoveRange(_db.CronogramasSemanais.Where(c => c.UsuarioId == id));
+            _db.AnalisesIA.RemoveRange(_db.AnalisesIA.Where(a => a.UsuarioID == id));
+            _db.ConsumoAgua.RemoveRange(_db.ConsumoAgua.Where(a => a.UsuarioId == id));
+            _db.RefeicoesAgendadas.RemoveRange(_db.RefeicoesAgendadas.Where(r => r.UsuarioId == id));
+            _db.Metas.RemoveRange(_db.Metas.Where(m => m.UsuarioId == id));
+            _db.Historicos.RemoveRange(_db.Historicos.Where(h => h.UsuarioID == id));
 
-        _db.ConsentimentosLGPD.RemoveRange(_db.ConsentimentosLGPD.Where(c => c.UsuarioId == id));
-        _db.Usuarios.Remove(usuario);
+            var cronogramas = await _db.CronogramasSemanais.Where(c => c.UsuarioId == id).Select(c => c.Id).ToListAsync(ct);
+            _db.RefeicoesDiarias.RemoveRange(_db.RefeicoesDiarias.Where(r => cronogramas.Contains(r.CronogramaSemanalId)));
+            _db.CronogramasSemanais.RemoveRange(_db.CronogramasSemanais.Where(c => c.UsuarioId == id));
 
-        await _db.SaveChangesAsync(ct);
-        await transacao.CommitAsync(ct);
+            _db.ConsentimentosLGPD.RemoveRange(_db.ConsentimentosLGPD.Where(c => c.UsuarioId == id));
+            _db.Usuarios.Remove(usuario);
+
+            await _db.SaveChangesAsync(ct);
+            await transacao.CommitAsync(ct);
+        });
 
         // Auditoria sem vínculo: o id do usuário já não existe.
         await _auditoria.RegistrarAsync("conta_excluida", null, "Usuario", id.ToString(),
