@@ -47,6 +47,7 @@ const CAMINHOS = {
   meta: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-5a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z',
   comida: 'M12 8c-3 0-5 2-5 5 0 4 3 6 5 6s5-2 5-6c0-3-2-5-5-5Zm0 0c0-3 2-5 4-5M12 8c0-1-1-2-2-2',
   wifiOff: 'M2 2l20 20M8.5 16.5a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 5.2-2.7M19 12.9a10 10 0 0 0-3.2-2.1M2 8.8a15 15 0 0 1 5.5-3.3M22 8.8a15 15 0 0 0-5.5-3.3M12 20h.01',
+  emergencia: 'M9 3h6v6h6v6h-6v6H9v-6H3V9h6V3Z',
 }
 
 export function Icone({ nome, tamanho = 20, traco = 1.7, className }) {

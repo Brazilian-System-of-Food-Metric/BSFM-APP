@@ -171,6 +171,32 @@ export default function App() {
     setRota('landing')
   }
 
+  // Atalho de emergência: troca para o Perfil e rola até a rede de saúde. O
+  // Perfil busca dados (sessões, IA, rede) depois de montar e a página cresce —
+  // por isso a posição é conferida e corrigida mais de uma vez.
+  function abrirEmergencia() {
+    setAba('perfil')
+
+    const ir = (suave) =>
+      document.getElementById('perfil-emergencias')?.scrollIntoView({
+        behavior: suave ? 'smooth' : 'auto',
+        block: 'start',
+      })
+
+    const corrigir = () => {
+      const alvo = document.getElementById('perfil-emergencias')
+      if (!alvo) return
+      const topo = alvo.getBoundingClientRect().top
+      // Já está no lugar (a margem de scroll deixa o título logo abaixo do topo).
+      if (topo >= 0 && topo <= 260) return
+      alvo.scrollIntoView({ behavior: 'auto', block: 'start' })
+    }
+
+    setTimeout(() => ir(true), 80)
+    setTimeout(corrigir, 700)
+    setTimeout(corrigir, 1500)
+  }
+
   const recarregarPerfil = useCallback(() => {
     api.perfil().then(setUsuario).catch(() => {})
   }, [])
@@ -351,6 +377,17 @@ export default function App() {
           </button>
         ))}
       </nav>
+
+      <button
+        className="botao-emergencia"
+        onClick={abrirEmergencia}
+        aria-label="Emergência: abrir hospitais próximos"
+        title="Hospitais próximos"
+      >
+        <Icone nome="emergencia" tamanho={18} />
+        <span>SOS</span>
+        <span className="botao-emergencia-rotulo">Hospitais</span>
+      </button>
 
       {mensagem && (
         <div className={`aviso-flutuante${mensagem.tipo === 'erro' ? ' erro' : ''}`} role="status" key={mensagem.id}>
