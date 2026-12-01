@@ -52,10 +52,20 @@ public sealed class TratamentoErrosMiddleware
                 contexto.Response.Headers.RetryAfter = "5";
             contexto.Response.ContentType = MediaTypeNames.Application.ProblemJson;
 
+            // Mensagem para a tela. Sem ela o app mostrava só o código técnico
+            // ("banco_indisponivel") e a pessoa não sabia o que fazer.
+            var mensagem = status switch
+            {
+                409 => "Este e-mail já está cadastrado. Use Entrar ou recupere a senha.",
+                503 => "O serviço de dados demorou para responder. Tente novamente em instantes.",
+                _ => titulo,
+            };
+
             var problema = new
             {
                 type = "https://bsfm.dev/erros/" + codigo,
                 title = titulo,
+                mensagem,
                 status,
                 erro = codigo,
                 traceId = contexto.TraceIdentifier,
@@ -75,6 +85,11 @@ public sealed class TratamentoErrosMiddleware
 
     private static (int Status, string Codigo, string Titulo) Classificar(Exception excecao)
     {
+        // E-mail duplicado é erro de cadastro, não indisponibilidade: 23505 é a
+        // violação de unicidade do Postgres.
+        if (excecao.GetBaseException() is PostgresException violacao && violacao.SqlState == "23505")
+            return (409, "registro_duplicado", "E-mail já cadastrado");
+
         // Qualquer falha de banco na cadeia vira 503: o EF pode embrulhar a
         // NpgsqlException em RetryLimitExceededException/InvalidOperationException.
         if (FalhaDeBanco(excecao))
