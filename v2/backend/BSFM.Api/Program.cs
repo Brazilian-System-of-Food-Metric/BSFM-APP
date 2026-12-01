@@ -60,7 +60,7 @@ builder.Services.AddScoped<ServicoAuditoria>();
 // Sem a chave em produção, o sintoma é "o código não chegou" — por isso o
 // enviador de console registra um aviso explícito.
 var brevoApiKey = Environment.GetEnvironmentVariable("BREVO_API_KEY");
-var emailRemetente = Environment.GetEnvironmentVariable("BSFM_EMAIL_REMETENTE") ?? "brazilian.sfm@gmail.com";
+var emailRemetente = Environment.GetEnvironmentVariable("BSFM_EMAIL_REMETENTE") ?? "medeirosisaque765@gmail.com";
 var emailRemetenteNome = Environment.GetEnvironmentVariable("BSFM_EMAIL_NOME") ?? "Portal BSFM";
 
 builder.Services.AddHttpClient();
